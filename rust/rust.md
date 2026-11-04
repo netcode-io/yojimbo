@@ -26,11 +26,17 @@ How each library was checked beyond its ported tests:
 
 ## Open bugs
 
-None known.
+Filed on GitHub with the `bug` label:
+
+- [#6](https://github.com/netcode-io/yojimbo/issues/6): the re-entrant callbacks below create a second `&mut` to `Client`/`Server` (soundness).
+- [#7](https://github.com/netcode-io/yojimbo/issues/7): `netcode_address_to_string` prints IPv4-compatible IPv6 addresses as `::102:304`, where upstream prints `::1.2.3.4` (log text only).
+- [#5](https://github.com/netcode-io/yojimbo/issues/5): not in the Rust port. The C# and TypeScript server examples in INTEGRATION.md create the server at `0.0.0.0`, so it ignores the example's tokens.
+
+No failing test is known.
 
 ## Fixed findings
 
-- **Linux: client/server tests over real UDP failed intermittently** (about 8 runs in 12 in WSL; Windows never failed, and upstream's own `test.cpp` built with gcc in the same WSL passed every seed). Clients timed out while connecting, client messages went missing, and once `BaseClient::ReceiveMessage` asserted with no connection.
+- **Linux: client/server tests over real UDP failed intermittently** ([#8](https://github.com/netcode-io/yojimbo/issues/8), closed; about 8 runs in 12 in WSL; Windows never failed, and upstream's own `test.cpp` built with gcc in the same WSL passed every seed). Clients timed out while connecting, client messages went missing, and once `BaseClient::ReceiveMessage` asserted with no connection.
   - **Cause:** upstream's test pump ends every frame with `yojimbo_sleep( 0.0 )`, which is `usleep( 0 )`: a real system call that yields the CPU. The port used `std::thread::sleep` and skipped zero, and `std::thread::sleep` makes no system call for a zero duration on unix anyway. The pump never yielded. Linux delivers loopback UDP asynchronously (softirq), so without a yield the server's socket received nothing for up to ~200 frames, while simulated time kept advancing 0.1 s per frame. Windows delivers loopback synchronously, so it never showed there.
   - **Fix:** on unix, `yojimbo_sleep` calls `usleep` and `netcode_sleep` calls `nanosleep` through `extern "C"`, exactly as upstream. On Windows `std::thread::sleep` already does `Sleep( 0 )` for zero.
   - **Lesson:** a port must keep upstream's system calls where their side effect matters. A zero sleep is a yield, not a no-op.
@@ -39,9 +45,9 @@ None known.
 ## Design decisions that carry risk
 
 - **Raw-pointer object graph.** yojimbo's C++ objects (allocators, factories, messages, channels, connections, adapters) are raw `*mut dyn Trait` pointers, created and destroyed through the `Allocator` as upstream. That keeps allocation failure, budgets and leak tracking exact, but the public API takes and returns raw pointers (`*mut dyn Message`, `*mut u8` blocks) and user code needs `unsafe` for downcasts (`message_cast`). There is no safe wrapper API yet.
-- **Re-entrant callbacks (soundness gap).** netcode and reliable call back into `Client`/`Server` through a `*mut c_void` context while a `&mut self` method of the same object is still on the stack (for example `netcode_server_update` inside `Server::AdvanceTime`). That is upstream's design. Rust's aliasing model (Stacked Borrows) does not allow it, so it is formally undefined behaviour even though it works in debug and release today. Not checked under Miri. A sound fix would route the callbacks through data held outside the object, or make the outer methods take `*mut Self`.
+- **Re-entrant callbacks (soundness gap).** netcode and reliable call back into `Client`/`Server` through a `*mut c_void` context while a `&mut self` method of the same object is still on the stack (for example `netcode_server_update` inside `Server::AdvanceTime`). That is upstream's design. Rust's aliasing model (Stacked Borrows) does not allow it, so it is formally undefined behaviour even though it works in debug and release today. Not checked under Miri. Tracked in [#6](https://github.com/netcode-io/yojimbo/issues/6). A sound fix would route the callbacks through data held outside the object, or make the outer methods take `*mut Self`.
 - **`Client::new` / `Server::new` return `Box<_>`** and the contents must never move: netcode and reliable keep the raw context pointer from connect/start until disconnect/stop. Dropping a client or server that is still connected or running asserts, as upstream.
-- **Integer overflow.** C relies on unsigned wrap-around (sequence numbers, hashes, PRNGs). The code uses `wrapping_*` where the porting agents saw it, and `rust/Cargo.toml` turns `overflow-checks` off in every profile as a safety net. A dependency is built with the consumer's profiles, so consumers must add `[profile.dev.package.yojimbo] overflow-checks = false` (INTEGRATION.md says so). Closing this means running the suite with overflow checks on and converting every hit.
+- **Integer overflow.** C relies on unsigned wrap-around (sequence numbers, hashes, PRNGs). The code uses `wrapping_*` where the porting agents saw it, and `rust/Cargo.toml` turns `overflow-checks` off in every profile as a safety net. Built with `RUSTFLAGS="-C overflow-checks=on"`, the debug suite finds no overflow: `test` (seeds 3, 11, 12, 13), `fuzz` (default, and 5000 mutations per seed plus 20000 random inputs), `custom_packet_io_test` and `soak 20000` all pass. So the setting is a safety net for paths the tests don't reach, not a known need. A dependency is built with the consumer's profiles, so INTEGRATION.md suggests consumers copy it (`[profile.dev.package.yojimbo] overflow-checks = false`).
 
 ## Deviations from upstream
 
@@ -67,7 +73,7 @@ Each is marked `// port:` in the code.
 ### Platform
 
 - Sockets are `std::net::UdpSocket`, created and bound through a little FFI (`socket`, `setsockopt` for `SO_SNDBUF`/`SO_RCVBUF`/`IPV6_V6ONLY`/TOS, `bind`) because std binds at creation. Windows also uses `WSAIoctl( SIO_UDP_CONNRESET )` and qWAVE packet tagging (left out on windows-gnu, as upstream). Linux, Android, Apple and FreeBSD constants are provided; other platforms hit `compile_error!`.
-- netcode's address text uses std's IPv4/IPv6 parsers; its printing uses std's IPv6 formatting, so IPv4-compatible `::a.b.c.d` addresses print in hex. yojimbo's `Address` ports glibc's `inet_pton`/`inet_ntop`, as the C# port does, so it prints the same on every platform (upstream on Windows uses winsock's, which can differ in edge cases).
+- netcode's address text uses std's IPv4/IPv6 parsers; its printing uses std's IPv6 formatting, so IPv4-compatible `::a.b.c.d` addresses print in hex ([#7](https://github.com/netcode-io/yojimbo/issues/7)). yojimbo's `Address` ports glibc's `inet_pton`/`inet_ntop`, as the C# port does, so it prints the same on every platform (upstream on Windows uses winsock's, which can differ in edge cases).
 - Random bytes: libsodium's sysrandom, ported: `RtlGenRandom` on Windows, `getrandom()` with a `/dev/urandom` fallback on Linux and FreeBSD, `/dev/urandom` on macOS (the vendored amalgamation has no `getentropy` path), `arc4random` on OpenBSD.
 - `rand()`/`srand()` in tests, soak and samples are `yojimbo_rand`/`yojimbo_srand` (mulberry32, as in the TypeScript port), so a given seed doesn't reproduce C++'s random sequence.
 - Time is `std::time::Instant`; sleep is `std::thread::sleep`. A negative sleep returns at once (upstream's Windows `Sleep` would hang).
@@ -105,10 +111,10 @@ Each is marked `// port:` in the code.
 1. Run the samples (`client`/`server`, `loopback`, `soak`) on Linux, and all 16 interop pairings on a Linux with .NET and Node (CI's interop job).
 2. Build and test on macOS (first CI run). The Apple socket constants, `/dev/urandom` and the Ctrl-C handler have only been reviewed.
 3. Check the minimum Rust version (1.80) in CI, or raise `rust-version`.
-4. Run the suite with `overflow-checks = true`, convert every hit to `wrapping_*`, then drop the profile override from the crate and from INTEGRATION.md.
-5. Close the re-entrancy soundness gap, and run the non-socket tests under Miri.
+4. The suite passes with overflow checks on (see above). To drop the safety net, also run the samples and the interop program with checks on, and add a CI job that builds with them; then remove the profile override from the crate and from INTEGRATION.md.
+5. Close the re-entrancy soundness gap ([#6](https://github.com/netcode-io/yojimbo/issues/6)), and run the non-socket tests under Miri.
 6. A safe API layer over the raw-pointer one (message handles, typed create/receive, block slices), kept apart from the line-by-line files.
 7. Interop on Linux and macOS with all four implementations (CI's interop jobs do this).
 8. Publish: crates.io needs the `CARGO_REGISTRY_TOKEN` secret, and the first publish needs a token allowed to create new crates. `cargo package` warns that the program binaries are left out of the crate, which is intended.
-9. Pre-existing, found while writing the Rust docs: a server created at `0.0.0.0` rejects connect tokens that name its real address (netcode checks the token's server list against the server's own address). The C# and TypeScript server examples in INTEGRATION.md create the server at `0.0.0.0:40000` with tokens naming `203.0.113.10:40000`, so they probably hit this. Not verified.
+9. Pre-existing, found while writing the Rust docs ([#5](https://github.com/netcode-io/yojimbo/issues/5)): a server ignores connect tokens unless one of their server addresses equals the address the server was created with (`netcode_server_process_connection_request_packet` in upstream netcode.c). The C# and TypeScript server examples in INTEGRATION.md create the server at `0.0.0.0:40000` with tokens naming `203.0.113.10:40000`, so they hit this. Confirmed in upstream's code and in Rust; the C#/TS examples weren't run.
 10. Repository: the C# workflow's interop job now builds Rust too, so a Rust breakage turns `cs.yml` red as well.
