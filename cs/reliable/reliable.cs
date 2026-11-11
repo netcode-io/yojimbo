@@ -32,7 +32,6 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.Linq;
 using System.Reflection;
-using System.Reflection.Emit;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 
@@ -72,12 +71,16 @@ namespace networkprotocol
         public const int ERROR = 0;
 
         [DebuggerStepThrough, Conditional("DEBUG")]
-        public static void assert(bool condition, [CallerArgumentExpression(nameof(condition))] string condition_text = null)
+        public static void assert(bool condition,
+            [CallerArgumentExpression(nameof(condition))] string condition_text = null,
+            [CallerMemberName] string function = null,
+            [CallerFilePath] string file = null,
+            [CallerLineNumber] int line = 0)
         {
+            // caller info is compile time, as upstream's __FUNCTION__ / __FILE__ / __LINE__ (a StackTrace needs metadata trimmed AOT builds don't keep)
             if (!condition)
             {
-                var stackFrame = new StackTrace(1, true).GetFrame(0);
-                assert_function?.Invoke(condition_text, stackFrame?.GetMethod()?.Name, stackFrame?.GetFileName(), stackFrame?.GetFileLineNumber() ?? 0);
+                assert_function?.Invoke(condition_text, function, file, line);
                 Environment.Exit(1);
             }
         }
@@ -1758,20 +1761,10 @@ namespace networkprotocol
     internal static class BufferEx
     {
         readonly static Random Random = new Random(Guid.NewGuid().GetHashCode());
-        readonly static Action<IntPtr, byte, int> MemsetDelegate;
-
-        static BufferEx()
-        {
-            var dynamicMethod = new DynamicMethod("Memset", MethodAttributes.Public | MethodAttributes.Static, CallingConventions.Standard,
-            null, new[] { typeof(IntPtr), typeof(byte), typeof(int) }, typeof(BufferEx), true);
-            var generator = dynamicMethod.GetILGenerator();
-            generator.Emit(OpCodes.Ldarg_0);
-            generator.Emit(OpCodes.Ldarg_1);
-            generator.Emit(OpCodes.Ldarg_2);
-            generator.Emit(OpCodes.Initblk);
-            generator.Emit(OpCodes.Ret);
-            MemsetDelegate = (Action<IntPtr, byte, int>)dynamicMethod.CreateDelegate(typeof(Action<IntPtr, byte, int>));
-        }
+        // AOT-safe memset: upstream's memset, written as Span.Fill over the pinned array. (This used to be a DynamicMethod
+        // emitting initblk, which needs runtime code generation: not available under NativeAOT, Unity IL2CPP or iOS.)
+        static unsafe void Memset(IntPtr destination, byte value, int length) =>
+            new Span<byte>((void*)destination, length).Fill(value);
 
         public const int RAND_MAX = 0x7fff;
         public static int Rand() { lock (Random) return Random.Next(RAND_MAX); }
@@ -1791,13 +1784,13 @@ namespace networkprotocol
         public static void Set(Array array, byte value, int? length = null)
         {
             var gcHandle = GCHandle.Alloc(array, GCHandleType.Pinned);
-            MemsetDelegate(gcHandle.AddrOfPinnedObject(), value, length ?? Buffer.ByteLength(array));
+            Memset(gcHandle.AddrOfPinnedObject(), value, length ?? Buffer.ByteLength(array));
             gcHandle.Free();
         }
         public static void SetWithOffset(Array array, int offset, byte value, int? length = null)
         {
             var gcHandle = GCHandle.Alloc(array, GCHandleType.Pinned);
-            MemsetDelegate(gcHandle.AddrOfPinnedObject() + offset, value, length ?? Buffer.ByteLength(array));
+            Memset(gcHandle.AddrOfPinnedObject() + offset, value, length ?? Buffer.ByteLength(array));
             gcHandle.Free();
         }
 
@@ -1852,13 +1845,14 @@ namespace networkprotocol
         }
 
         [DebuggerStepThrough]
-        public static void check(bool condition, [System.Runtime.CompilerServices.CallerArgumentExpression(nameof(condition))] string condition_text = null)
+        public static void check(bool condition,
+            [System.Runtime.CompilerServices.CallerArgumentExpression(nameof(condition))] string condition_text = null,
+            [System.Runtime.CompilerServices.CallerMemberName] string function = null,
+            [System.Runtime.CompilerServices.CallerFilePath] string file = null,
+            [System.Runtime.CompilerServices.CallerLineNumber] int line = 0)
         {
             if (!condition)
-            {
-                var stackFrame = new StackTrace(1, true).GetFrame(0);
-                check_handler(condition_text, stackFrame?.GetMethod()?.Name, stackFrame?.GetFileName(), stackFrame?.GetFileLineNumber() ?? 0);
-            }
+                check_handler(condition_text, function, file, line);
         }
 
         static void test_endian()

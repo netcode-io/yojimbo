@@ -36,7 +36,6 @@ using System.Linq;
 using System.Net;
 using System.Net.Sockets;
 using System.Reflection;
-using System.Reflection.Emit;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
@@ -4898,20 +4897,10 @@ namespace networkprotocol
     public static class BufferEx
     {
         readonly static Random Random = new Random(Guid.NewGuid().GetHashCode());
-        readonly static Action<IntPtr, byte, int> MemsetDelegate;
-
-        static BufferEx()
-        {
-            var dynamicMethod = new DynamicMethod("Memset", MethodAttributes.Public | MethodAttributes.Static, CallingConventions.Standard,
-            null, new[] { typeof(IntPtr), typeof(byte), typeof(int) }, typeof(BufferEx), true);
-            var generator = dynamicMethod.GetILGenerator();
-            generator.Emit(OpCodes.Ldarg_0);
-            generator.Emit(OpCodes.Ldarg_1);
-            generator.Emit(OpCodes.Ldarg_2);
-            generator.Emit(OpCodes.Initblk);
-            generator.Emit(OpCodes.Ret);
-            MemsetDelegate = (Action<IntPtr, byte, int>)dynamicMethod.CreateDelegate(typeof(Action<IntPtr, byte, int>));
-        }
+        // AOT-safe memset: upstream's memset, written as Span.Fill over the pinned array. (This used to be a DynamicMethod
+        // emitting initblk, which needs runtime code generation: not available under NativeAOT, Unity IL2CPP or iOS.)
+        static unsafe void Memset(IntPtr destination, byte value, int length) =>
+            new Span<byte>((void*)destination, length).Fill(value);
 
         public const int RAND_MAX = 0x7fff;
         public static int Rand() { lock (Random) return Random.Next(RAND_MAX); }
@@ -4932,13 +4921,13 @@ namespace networkprotocol
         public static void Set(Array array, byte value, int? length = null)
         {
             var gcHandle = GCHandle.Alloc(array, GCHandleType.Pinned);
-            MemsetDelegate(gcHandle.AddrOfPinnedObject(), value, length ?? Buffer.ByteLength(array));
+            Memset(gcHandle.AddrOfPinnedObject(), value, length ?? Buffer.ByteLength(array));
             gcHandle.Free();
         }
         public static void SetWithOffset(Array array, int offset, byte value, int? length = null)
         {
             var gcHandle = GCHandle.Alloc(array, GCHandleType.Pinned);
-            MemsetDelegate(gcHandle.AddrOfPinnedObject() + offset, value, length ?? Buffer.ByteLength(array));
+            Memset(gcHandle.AddrOfPinnedObject() + offset, value, length ?? Buffer.ByteLength(array));
             gcHandle.Free();
         }
 

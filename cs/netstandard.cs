@@ -176,20 +176,38 @@ namespace networkprotocol
             // socket options: netcode then reports packet tagging as failed, as it does wherever tagging is refused
             public void SetRawSocketOption(int optionLevel, int optionName, ReadOnlySpan<byte> optionValue)
             {
-                if (SetRawSocketOptionMethod == null)
+                var method = SetRawSocketOptionMethod();
+                if (method == null)
                     throw new PlatformNotSupportedException("raw socket options need .NET 5 or later");
-                SetRawSocketOptionMethod(socket, optionLevel, optionName, optionValue);
+                method(socket, optionLevel, optionName, optionValue);
             }
         }
 
         delegate void SetRawSocketOptionDelegate(Socket socket, int optionLevel, int optionName, ReadOnlySpan<byte> optionValue);
 
-        static readonly SetRawSocketOptionDelegate SetRawSocketOptionMethod = FindSetRawSocketOption();
+        // Looked up once, on first use (only when packet tagging is on), and never from a static initializer: in an AOT
+        // runtime (Unity IL2CPP) the method may be stripped or a reflection-made delegate refused, and a failure inside a
+        // type initializer would take every polyfill in this class down with it. Any failure means "not supported".
+        // This is a reflection lookup, not code generation.
+        static SetRawSocketOptionDelegate setRawSocketOption;
+        static bool setRawSocketOptionLookedUp;
 
-        static SetRawSocketOptionDelegate FindSetRawSocketOption()
+        static SetRawSocketOptionDelegate SetRawSocketOptionMethod()
         {
-            var method = typeof(Socket).GetMethod("SetRawSocketOption", new[] { typeof(int), typeof(int), typeof(ReadOnlySpan<byte>) });
-            return method == null ? null : (SetRawSocketOptionDelegate)Delegate.CreateDelegate(typeof(SetRawSocketOptionDelegate), method);
+            if (!setRawSocketOptionLookedUp)
+            {
+                try
+                {
+                    var method = typeof(Socket).GetMethod("SetRawSocketOption", new[] { typeof(int), typeof(int), typeof(ReadOnlySpan<byte>) });
+                    setRawSocketOption = method == null ? null : (SetRawSocketOptionDelegate)Delegate.CreateDelegate(typeof(SetRawSocketOptionDelegate), method);
+                }
+                catch (Exception)
+                {
+                    setRawSocketOption = null;
+                }
+                setRawSocketOptionLookedUp = true;
+            }
+            return setRawSocketOption;
         }
     }
 }
