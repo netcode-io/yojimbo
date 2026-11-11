@@ -24,4 +24,15 @@
     <!-- C-style port: lower-case type names, unused locals/fields mirror the original source -->
     <NoWarn>$(NoWarn);CS0162;CS0168;CS0169;CS0219;CS0414;CS0649;CS1717;CS8981</NoWarn>
   </PropertyGroup>
+  <!--
+    -p:YojimboAot=true publishes the programs with NativeAOT (ahead-of-time, no JIT, trimmed), the way Unity IL2CPP,
+    iOS, Android and consoles run .NET code: dotnet publish test.csproj -c Release -r <rid> -p:YojimboAot=true.
+    The library is never published itself (it also targets netstandard2.1, which NativeAOT doesn't support); it
+    is compiled into each program. Any trim or AOT warning fails the publish.
+  -->
+  <PropertyGroup Condition="'$(YojimboAot)' == 'true' and '$(MSBuildProjectName)' != 'yojimbo'">
+    <PublishAot>true</PublishAot>
+    <TrimmerSingleWarn>false</TrimmerSingleWarn>
+    <WarningsAsErrors>$(WarningsAsErrors);IL2026;IL2046;IL2050;IL2055;IL2057;IL2058;IL2059;IL2060;IL2062;IL2065;IL2067;IL2070;IL2072;IL2075;IL2077;IL2080;IL2087;IL2090;IL2091;IL2104;IL3050;IL3051;IL3053;IL3054;IL3055;IL3056</WarningsAsErrors>
+  </PropertyGroup>
 </Project>

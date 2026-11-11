@@ -11,6 +11,15 @@
     <!-- yojimbo_config.h: logging is on by default; YOJIMBO tells reliable it is built into yojimbo -->
     <DefineConstants>$(DefineConstants);YOJIMBO;YOJIMBO_ENABLE_LOGGING</DefineConstants>
   </PropertyGroup>
+  <PropertyGroup Condition="'$(TargetFramework)' == 'net10.0'">
+    <!--
+      AOT-safe (NativeAOT, Unity IL2CPP, iOS, Android, consoles): no runtime code generation, no reflection the
+      trimmer can't see. IsAotCompatible turns on the trim, AOT and single-file analyzers for every build, and any
+      of their warnings fails it. The programs prove it end to end: dotnet publish test.csproj -p:YojimboAot=true.
+    -->
+    <IsAotCompatible>true</IsAotCompatible>
+    <WarningsAsErrors>$(WarningsAsErrors);IL2026;IL2046;IL2050;IL2055;IL2057;IL2058;IL2059;IL2060;IL2062;IL2065;IL2067;IL2070;IL2072;IL2075;IL2077;IL2080;IL2087;IL2090;IL2091;IL2104;IL3050;IL3051;IL3053;IL3054;IL3055;IL3056;IL3000;IL3001;IL3002</WarningsAsErrors>
+  </PropertyGroup>
   <PropertyGroup Condition="'$(Configuration)' == 'Debug'">
     <!-- yojimbo_config.h: the debug checks are on in debug builds only -->
     <DefineConstants>$(DefineConstants);YOJIMBO_DEBUG_MEMORY_LEAKS;YOJIMBO_DEBUG_MESSAGE_LEAKS;YOJIMBO_DEBUG_MESSAGE_BUDGET</DefineConstants>
