@@ -472,7 +472,10 @@ namespace networkprotocol
     //#define YOJIMBO_MESSAGE_FACTORY_START(factory_class, num_message_types)
     public class MESSAGE_FACTORY_START : MessageFactory
     {
-        readonly Dictionary<int, Type> Types = new Dictionary<int, Type>();
+        // AOT-safe: each type maps to a factory delegate compiled ahead of time, not to a System.Type instantiated by
+        // reflection (Activator.CreateInstance), which trimmed AOT builds (NativeAOT, Unity IL2CPP, iOS) can't rely on
+        // and which would put reflection on every CreateMessage.
+        readonly Dictionary<int, Func<Message>> Types = new Dictionary<int, Func<Message>>();
 
         public MESSAGE_FACTORY_START(Allocator allocator, int num_message_types) : base(allocator, num_message_types) { }
 
@@ -480,18 +483,19 @@ namespace networkprotocol
             Add a message type to a message factory.
             This is a helper macro to make declaring your own message factory class easier.
             @param message_type The message type value. This is typically an enum value.
-            @param message_class The message class to instantiate when a message of this type is created.
+            @param create Creates an instance of the message class for this type, e.g. () => new TestMessage(). Stands for
+            upstream's message_class argument (port: a delegate, not a Type, so no reflection; see Types).
             See tests/shared.h for an example of usage.
          */
         //#define YOJIMBO_DECLARE_MESSAGE_TYPE(message_type, message_class)
-        public void DECLARE_MESSAGE_TYPE(int message_type, Type message_class) =>
-            Types.Add(message_type, message_class);
+        public void DECLARE_MESSAGE_TYPE(int message_type, Func<Message> create) =>
+            Types.Add(message_type, create);
 
         protected override Message CreateMessageInternal(int type)
         {
-            if (!Types.TryGetValue(type, out var message_class))
+            if (!Types.TryGetValue(type, out var create))
                 return null;
-            var message = yojimbo.YOJIMBO_NEW(Allocator, () => (Message)Activator.CreateInstance(message_class));
+            var message = yojimbo.YOJIMBO_NEW(Allocator, create);
             if (message == null)
                 return null;
             SetMessageType(message, type);

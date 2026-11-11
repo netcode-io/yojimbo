@@ -118,10 +118,10 @@ internal class TestMessageFactory : MESSAGE_FACTORY_START
 {
     public TestMessageFactory(Allocator allocator) : base(allocator, (int)TestMessageType.NUM_TEST_MESSAGE_TYPES)
     {
-        DECLARE_MESSAGE_TYPE((int)TestMessageType.TEST_MESSAGE, typeof(TestMessage));
-        DECLARE_MESSAGE_TYPE((int)TestMessageType.TEST_BLOCK_MESSAGE, typeof(TestBlockMessage));
-        DECLARE_MESSAGE_TYPE((int)TestMessageType.TEST_SERIALIZE_FAIL_ON_READ_MESSAGE, typeof(TestSerializeFailOnReadMessage));
-        DECLARE_MESSAGE_TYPE((int)TestMessageType.TEST_EXHAUST_STREAM_ALLOCATOR_ON_READ_MESSAGE, typeof(TestExhaustStreamAllocatorOnReadMessage));
+        DECLARE_MESSAGE_TYPE((int)TestMessageType.TEST_MESSAGE, () => new TestMessage());
+        DECLARE_MESSAGE_TYPE((int)TestMessageType.TEST_BLOCK_MESSAGE, () => new TestBlockMessage());
+        DECLARE_MESSAGE_TYPE((int)TestMessageType.TEST_SERIALIZE_FAIL_ON_READ_MESSAGE, () => new TestSerializeFailOnReadMessage());
+        DECLARE_MESSAGE_TYPE((int)TestMessageType.TEST_EXHAUST_STREAM_ALLOCATOR_ON_READ_MESSAGE, () => new TestExhaustStreamAllocatorOnReadMessage());
         MESSAGE_FACTORY_FINISH();
     }
 }
@@ -136,7 +136,7 @@ internal class SingleTestMessageFactory : MESSAGE_FACTORY_START
 {
     public SingleTestMessageFactory(Allocator allocator) : base(allocator, (int)SingleTestMessageType.NUM_SINGLE_TEST_MESSAGE_TYPES)
     {
-        DECLARE_MESSAGE_TYPE((int)SingleTestMessageType.SINGLE_TEST_MESSAGE, typeof(TestMessage));
+        DECLARE_MESSAGE_TYPE((int)SingleTestMessageType.SINGLE_TEST_MESSAGE, () => new TestMessage());
         MESSAGE_FACTORY_FINISH();
     }
 }
@@ -151,7 +151,7 @@ internal class SingleBlockTestMessageFactory : MESSAGE_FACTORY_START
 {
     public SingleBlockTestMessageFactory(Allocator allocator) : base(allocator, (int)SingleBlockTestMessageType.NUM_SINGLE_BLOCK_TEST_MESSAGE_TYPES)
     {
-        DECLARE_MESSAGE_TYPE((int)SingleBlockTestMessageType.SINGLE_BLOCK_TEST_MESSAGE, typeof(TestBlockMessage));
+        DECLARE_MESSAGE_TYPE((int)SingleBlockTestMessageType.SINGLE_BLOCK_TEST_MESSAGE, () => new TestBlockMessage());
         MESSAGE_FACTORY_FINISH();
     }
 }

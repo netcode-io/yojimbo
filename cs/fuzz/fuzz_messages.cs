@@ -93,10 +93,10 @@ class FuzzMessageFactory : MESSAGE_FACTORY_START
 {
     public FuzzMessageFactory(Allocator allocator) : base(allocator, (int)FuzzMessageType.FUZZ_NUM_MESSAGE_TYPES)
     {
-        DECLARE_MESSAGE_TYPE((int)FuzzMessageType.FUZZ_MESSAGE_PRIMITIVES, typeof(FuzzPrimitivesMessage));
-        DECLARE_MESSAGE_TYPE((int)FuzzMessageType.FUZZ_MESSAGE_STRING, typeof(FuzzStringMessage));
-        DECLARE_MESSAGE_TYPE((int)FuzzMessageType.FUZZ_MESSAGE_BYTES, typeof(FuzzBytesMessage));
-        DECLARE_MESSAGE_TYPE((int)FuzzMessageType.FUZZ_MESSAGE_BLOCK, typeof(FuzzBlockMessage));
+        DECLARE_MESSAGE_TYPE((int)FuzzMessageType.FUZZ_MESSAGE_PRIMITIVES, () => new FuzzPrimitivesMessage());
+        DECLARE_MESSAGE_TYPE((int)FuzzMessageType.FUZZ_MESSAGE_STRING, () => new FuzzStringMessage());
+        DECLARE_MESSAGE_TYPE((int)FuzzMessageType.FUZZ_MESSAGE_BYTES, () => new FuzzBytesMessage());
+        DECLARE_MESSAGE_TYPE((int)FuzzMessageType.FUZZ_MESSAGE_BLOCK, () => new FuzzBlockMessage());
         MESSAGE_FACTORY_FINISH();
     }
 }

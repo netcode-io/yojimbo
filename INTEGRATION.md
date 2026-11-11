@@ -71,7 +71,7 @@ class GameMessageFactory : MESSAGE_FACTORY_START
 {
     public GameMessageFactory(Allocator allocator) : base(allocator, (int)GameMessageType.NUM_GAME_MESSAGE_TYPES)
     {
-        DECLARE_MESSAGE_TYPE((int)GameMessageType.CHAT_MESSAGE, typeof(ChatMessage));
+        DECLARE_MESSAGE_TYPE((int)GameMessageType.CHAT_MESSAGE, () => new ChatMessage());
         MESSAGE_FACTORY_FINISH();
     }
 }
